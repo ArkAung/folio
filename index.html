@@ -139,6 +139,12 @@
       box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--accent) 42%, transparent);
     }
 
+    .reader-sentence.is-sent-hidden,
+    .reader-paragraph.is-para-hidden,
+    .scene-divider.is-para-hidden {
+      display: none;
+    }
+
     /* Quiet left-margin gutter save button (wide screens) */
     .margin-save-btn {
       position: absolute;
@@ -301,6 +307,7 @@
     /* Calm horizontal Reading Ruler */
     #reading-ruler {
       position: fixed;
+      top: 0;
       left: 0;
       right: 0;
       height: 2.4em;
@@ -309,8 +316,9 @@
       background: var(--accent-soft);
       border-top: 1px solid var(--border-subtle);
       border-bottom: 1px solid var(--border-subtle);
-      transform: translateY(-50%);
-      transition: top 0.06s linear, opacity 0.2s ease;
+      transform: translate3d(0, -100px, 0) translateY(-50%);
+      will-change: transform;
+      transition: opacity 0.2s ease;
     }
 
     /* Paragraph transitions */
@@ -474,6 +482,13 @@
       .oasis-thumb-dock.is-active-mode {
         display: flex;
       }
+
+      /* Avoid per-frame GPU blur compositing on touch scrolling */
+      .reader-topbar {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        background-color: color-mix(in srgb, var(--bg-page) 96%, transparent);
+      }
     }
 
     .oasis-thumb-btn {
@@ -484,9 +499,7 @@
       border-radius: 14px 0 0 14px;
       border: 1px solid var(--border-subtle);
       border-right: none;
-      background-color: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      background-color: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
       color: var(--text-secondary);
       box-shadow: -2px 4px 14px rgba(0, 0, 0, 0.08);
       transition: transform 0.12s ease, opacity 0.18s ease, background-color 0.18s ease;
@@ -556,26 +569,13 @@
       </div>
 
       <div class="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-        <!-- Quick Theme Switcher in Library -->
-        <div class="flex items-center p-1 rounded-full surface-subtle">
-          <button type="button" onclick="setTheme('light')" data-theme-btn="light" class="px-3 py-1.5 text-xs font-medium rounded-full transition-colors">Light</button>
-          <button type="button" onclick="setTheme('sepia')" data-theme-btn="sepia" class="px-3 py-1.5 text-xs font-medium rounded-full transition-colors">Sepia</button>
-          <button type="button" onclick="setTheme('dark')" data-theme-btn="dark" class="px-3 py-1.5 text-xs font-medium rounded-full transition-colors">Dark</button>
-        </div>
         <!-- Saved Lines (Commonplace Book) Trigger -->
         <button type="button" onclick="openLinesDrawer()" class="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-full surface-subtle hover:opacity-90 transition-opacity">
           <svg class="w-3.5 h-3.5" style="color: var(--accent);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.9L12 16.6 7.1 20.2 9 14.3l-5-3.6 6.1-1.9L12 3z" />
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
           </svg>
           <span>Saved Lines</span>
           <span id="library-lines-count" class="hidden text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums" style="background: var(--accent-soft); color: var(--accent);">0</span>
-        </button>
-        <!-- Paste Own Text Trigger -->
-        <button type="button" onclick="openPasteModal()" class="flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-full surface-subtle hover:opacity-90 transition-opacity">
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          <span>Paste Text</span>
         </button>
       </div>
     </header>
@@ -583,7 +583,7 @@
     <!-- Curated Classics Section -->
     <section class="mt-10">
       <div class="flex items-center justify-between mb-5">
-        <h2 class="text-xs font-semibold uppercase tracking-widest" style="color: var(--text-muted);">Curated Classics — Public Domain Editions</h2>
+        <h2 class="text-xs font-semibold uppercase tracking-widest" style="color: var(--text-muted);">Your Library — Public Domain Editions</h2>
         <span class="text-xs" style="color: var(--text-muted);">Hover or tap a card to preview</span>
       </div>
 
@@ -597,7 +597,7 @@
       <div class="max-w-2xl">
         <h2 class="text-xs font-semibold uppercase tracking-widest mb-2" style="color: var(--text-muted);">Explore Project Gutenberg</h2>
         <p class="text-sm mb-4" style="color: var(--text-secondary);">
-          Search the public domain catalog via Gutendex to inspect editions, or paste any chapter into Folio's reader.
+          Search 70,000+ public domain books via Gutendex and add them directly to your Folio library.
         </p>
 
         <form id="gutenberg-search-form" class="flex gap-2">
@@ -632,9 +632,9 @@
   <div id="reader-view" class="hidden min-h-screen flex flex-col">
     <!-- Auto-fading Top Bar -->
     <header id="reader-topbar" class="reader-topbar sticky top-0 z-30 px-4 sm:px-6 py-3">
-      <div class="max-w-4xl mx-auto flex items-center justify-between gap-3">
+      <div class="max-w-5xl mx-auto grid grid-cols-[1fr_minmax(0,1.4fr)_1fr] sm:grid-cols-[1fr_minmax(0,1.6fr)_1fr] items-center gap-2">
         <!-- Left Controls: Back to Library & Chapters Drawer -->
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1 justify-self-start min-w-0">
           <button type="button" onclick="showLibrary()" class="btn-ghost flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m15 18-6-6 6-6" />
@@ -654,14 +654,14 @@
           </button>
         </div>
 
-        <!-- Book & Chapter Title -->
-        <div class="text-center min-w-0 flex-1">
+        <!-- Book & Chapter Title (Mathematically Centered) -->
+        <div class="text-center min-w-0 px-1">
           <div id="reader-book-title" class="text-xs font-medium truncate" style="color: var(--text-primary);"></div>
           <div id="reader-chapter-subtitle" class="text-[11px] truncate" style="color: var(--text-muted);"></div>
         </div>
 
         <!-- Right Controls: Noise Badge, Sprint Timer Badge, Cast Drawer, Lines & Bookmark -->
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1 sm:gap-1.5 justify-self-end min-w-0">
           <!-- Quiet Ambient Noise Badge -->
           <button id="topbar-noise-badge" type="button" onclick="stopAllAudio()" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium surface-subtle" title="Mute Audio">
             <svg class="w-3.5 h-3.5" style="color: var(--accent);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -698,7 +698,7 @@
           <!-- Commonplace Book ("Saved Lines") Trigger -->
           <button id="lines-drawer-btn" type="button" onclick="openLinesDrawer()" class="btn-ghost flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium" title="Saved Lines (Commonplace Book)" aria-label="Open Saved Lines">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.9L12 16.6 7.1 20.2 9 14.3l-5-3.6 6.1-1.9L12 3z" />
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
             </svg>
             <span class="hidden sm:inline">Lines</span>
             <span id="topbar-lines-count" class="hidden text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums" style="background: var(--accent-soft); color: var(--accent);">0</span>
@@ -794,7 +794,7 @@
             aria-label="Save current sentence"
           >
             <svg id="margin-save-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.9L12 16.6 7.1 20.2 9 14.3l-5-3.6 6.1-1.9L12 3z" />
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
             </svg>
           </button>
           <div id="paragraphs-container" class="space-y-6">
@@ -1189,8 +1189,8 @@
 
   <!-- Subtle Saved-Line Confirmation Toast -->
   <div id="save-line-toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 rounded-full surface-card text-xs pointer-events-none">
-    <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--accent);" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5">
-      <path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.9L12 16.6 7.1 20.2 9 14.3l-5-3.6 6.1-1.9L12 3z" />
+    <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--accent);" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
     </svg>
     <span id="save-line-toast-text" style="color: var(--text-primary);">Line saved</span>
   </div>
@@ -1259,10 +1259,10 @@
     const STORAGE_KEY = 'folio_reader_state_v2';
     const COOKIE_KEY = 'folio_last_read_v1';
     const SETTINGS_COOKIE_KEY = 'folio_settings_v1';
-    const FULLBOOK_CACHE_PREFIX = 'folio_fullbook_v3_';
+    const FULLBOOK_CACHE_PREFIX = 'folio_fullbook_v4_';
     const DICT_CACHE_KEY = 'folio_dict_cache_v1';
 
-    function gutenbergMirrors(id, gitenbergRepo) {
+    function gutenbergMirrors(id, gitenbergRepo, customPlainUrl) {
       const direct = `https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`;
       const mirrors = [];
       if (gitenbergRepo) {
@@ -1271,6 +1271,12 @@
           `https://cdn.jsdelivr.net/gh/GITenberg/${gitenbergRepo}@master/${id}-0.txt`,
           `https://raw.githubusercontent.com/GITenberg/${gitenbergRepo}/master/${id}.txt`,
           `https://cdn.jsdelivr.net/gh/GITenberg/${gitenbergRepo}@master/${id}.txt`
+        );
+      }
+      if (customPlainUrl && customPlainUrl !== direct) {
+        mirrors.push(
+          `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(customPlainUrl)}`,
+          `https://api.allorigins.win/raw?url=${encodeURIComponent(customPlainUrl)}`
         );
       }
       mirrors.push(
@@ -1370,7 +1376,7 @@
         readingTime: 'Full Novel',
         isFullBook: true,
         sourceUrls: gutenbergMirrors(514, 'Little-Women_514'),
-        chapterLabel: 'Chapter I',
+        chapterLabel: 'Chapter One',
         chapterTitle: 'Playing Pilgrims',
         editionNote: 'Public Domain Edition via Project Gutenberg (#514)',
         orientation: 'During the American Civil War, the four March sisters—Meg, Jo, Beth, and Amy—gather by the fire in their New England home as Christmas approaches while their father serves as an army chaplain.',
@@ -1402,7 +1408,7 @@
         readingTime: 'Full Novel',
         isFullBook: true,
         sourceUrls: gutenbergMirrors(1399, 'Anna-Karenina_1399'),
-        chapterLabel: 'Chapter I',
+        chapterLabel: 'Part One · Chapter 1',
         chapterTitle: 'The Oblonsky Household',
         editionNote: 'Public Domain Edition via Project Gutenberg (#1399)',
         orientation: 'Tolstoy opens in Moscow amidst a domestic crisis in the Oblonsky household, setting up the intertwined lives of Anna Karenina, Count Vronsky, and the earnest landowner Konstantin Levin.',
@@ -1453,6 +1459,7 @@
 
     // Runtime UI & Spring-Scroll State
     const loadedChaptersCache = {};
+    const gutendexResultsMap = {};
     let toolbarOpen = false;
     let glossPopoverOpen = false;
     let activeGlossElement = null;
@@ -1470,6 +1477,17 @@
     let scrollSpringTarget = 0;
     let scrollSpringVel = 0;
     let scrollSpringLastTime = 0;
+
+    // Battery-friendly persistence & incremental DOM state
+    let saveStateTimeout = null;
+    let hasPendingSave = false;
+    let renderedChapterKey = null;
+    let renderedSentenceEls = [];
+    let renderedParagraphMeta = [];
+    let renderedTotalSentences = 0;
+    let lastRenderedMode = null;
+    let lastRenderedSentIdx = null;
+    let inlineSaveChipEl = null;
 
     // Ambient Noise & Focus Wave Audio State
     let audioCtx = null;
@@ -1540,7 +1558,24 @@
       return null;
     }
 
-    function saveState() {
+    function cleanupOldBookCaches() {
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith('folio_fullbook_v1_') || k.startsWith('folio_fullbook_v2_') || k.startsWith('folio_fullbook_v3_'))) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+      } catch (e) {}
+    }
+
+    function writeStateNow() {
+      hasPendingSave = false;
+      clearTimeout(saveStateTimeout);
+      saveStateTimeout = null;
+
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (e) {}
@@ -1572,6 +1607,22 @@
         clauseBreathing: state.clauseBreathing,
         noiseVolume: state.noiseVolume
       }));
+    }
+
+    function saveState(immediate = false) {
+      if (immediate) {
+        writeStateNow();
+        return;
+      }
+      hasPendingSave = true;
+      clearTimeout(saveStateTimeout);
+      saveStateTimeout = setTimeout(writeStateNow, 400);
+    }
+
+    function flushPendingSave() {
+      if (hasPendingSave) {
+        writeStateNow();
+      }
     }
 
     function loadState() {
@@ -1700,9 +1751,9 @@
           ? `<span class="text-[11px] font-medium px-2.5 py-0.5 rounded-full" style="background: var(--accent-soft); color: var(--accent);">${book.isFullBook ? `Ch. ${prog.chapterIdx + 1} · ` : ''}Sent. ${prog.sentIdx + 1}</span>`
           : `<span class="text-[11px]" style="color: var(--text-muted);">${escapeHtml(book.readingTime || '')}</span>`;
 
-        const isCustom = String(book.id).startsWith('custom_');
-        const deleteBtn = isCustom
-          ? `<button type="button" onclick="deleteCustomBook('${escapeHtml(book.id)}', event)" class="btn-ghost p-1 rounded-md text-xs" title="Delete imported text" aria-label="Delete imported text"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`
+        const isRemovable = String(book.id).startsWith('custom_') || String(book.id).startsWith('gutenberg_');
+        const deleteBtn = isRemovable
+          ? `<button type="button" onclick="deleteCustomBook('${escapeHtml(book.id)}', event)" class="btn-ghost p-1 rounded-md text-xs" title="Remove from Library" aria-label="Remove from Library"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`
           : '';
 
         return `
@@ -1758,6 +1809,8 @@
       state.customBooks = (state.customBooks || []).filter(b => b.id !== bookId);
       delete state.progress[bookId];
       delete state.bookmarks[bookId];
+      delete loadedChaptersCache[bookId];
+      try { localStorage.removeItem(FULLBOOK_CACHE_PREFIX + bookId); } catch (e) {}
       saveState();
       renderLibrary();
     }
@@ -1826,9 +1879,9 @@
       if (!chapter) return;
 
       document.getElementById('reader-book-title').textContent = book.title;
-      document.getElementById('reader-chapter-subtitle').textContent = `${chapter.label}${chapter.title ? ` — ${chapter.title}` : ''}`;
+      document.getElementById('reader-chapter-subtitle').textContent = `${chapter.label}${chapter.title && chapter.title !== chapter.label ? ` — ${chapter.title}` : ''}`;
       document.getElementById('chapter-label').textContent = chapter.label || '';
-      document.getElementById('chapter-heading').textContent = chapter.title || book.title;
+      document.getElementById('chapter-heading').textContent = chapter.title || chapter.label || book.title;
       document.getElementById('chapter-edition-note').textContent = book.editionNote || '';
 
       // Chapters Drawer button visibility
@@ -1883,6 +1936,21 @@
       'etc', 'vs', 'viz', 'al', 'eg', 'ie', 'inc', 'ltd', 'co', 'corp', 'jan', 'feb', 'mar', 'apr',
       'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'messrs', 'mme', 'mlle'
     ]);
+
+    const SMALL_TITLE_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of', 'on', 'or', 'per', 'the', 'to', 'up', 'via']);
+
+    function toCleanTitleCase(str) {
+      const trimmed = String(str || '').replace(/\s+/g, ' ').trim();
+      if (!trimmed) return '';
+      // Only transform strings that are entirely uppercase
+      if (trimmed !== trimmed.toUpperCase() || !/[A-Z]/.test(trimmed)) return trimmed;
+      const words = trimmed.toLowerCase().split(' ');
+      return words.map((w, idx) => {
+        if (/^[a-z]\.([a-z]\.)+$/.test(w)) return w.toUpperCase();
+        if (idx > 0 && idx < words.length - 1 && SMALL_TITLE_WORDS.has(w)) return w;
+        return w.replace(/(^|[-‘’'"(])([a-z])/g, (m, p1, p2) => p1 + p2.toUpperCase());
+      }).join(' ');
+    }
 
     function isSceneDivider(text) {
       const t = String(text || '').trim();
@@ -1956,11 +2024,14 @@
 
     function getChapterSentenceCount(chapter) {
       if (!chapter || !chapter.paragraphs) return 0;
-      return chapter.paragraphs.reduce((total, rawPara) => {
+      if (typeof chapter._sentenceCount === 'number') return chapter._sentenceCount;
+      const count = chapter.paragraphs.reduce((total, rawPara) => {
         const trimmed = String(rawPara || '').trim();
         if (!trimmed || isSceneDivider(trimmed)) return total;
         return total + splitIntoSentences(trimmed).length;
       }, 0);
+      chapter._sentenceCount = count;
+      return count;
     }
 
     function stripGutenbergBoilerplate(rawText) {
@@ -1988,38 +2059,114 @@
       const cleaned = stripGutenbergBoilerplate(rawText);
       const blocks = cleaned.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
 
-      const chapterHeadingRe = /^(?:CHAPTER|BOOK|PART)\s+([IVXLCDM]+|\d+|[A-Z]+)(?:[\s.:—–-]+(.*))?$/i;
-      const bareRomanRe = /^[IVXLCDM]{1,6}\.?$/;
+      // Part / Book divider (e.g., "Book the First--Recalled to Life", "PART 1", "PART ONE")
+      const partHeadingRe = /^(BOOK|PART)\s+(?:THE\s+)?([IVXLCDM]+|\d+|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH)(?:[\s.:—–-]+(.*))?$/i;
 
-      const rawSections = [];
-      let current = null;
+      // Chapter heading (supports Roman numerals, digits, and hyphenated word numbers like TWENTY-ONE)
+      const chapterHeadingRe = /^CHAPTER\s+([IVXLCDM]+|\d+|[A-Z]+(?:-[A-Z]+)?)(?:[\s.:—–-]+(.*))?$/i;
 
-      for (let i = 0; i < blocks.length; i++) {
-        const block = blocks[i];
-        const firstLine = block.split('\n')[0].trim();
-        const isSingleShortLine = !block.includes('\n') && block.length <= 70;
+      // Bare Roman numeral (e.g. Gatsby: "I", "II", "IX") or Roman numeral + title (e.g. Dickens: "I. The Period")
+      const bareRomanRe = /^([IVXLCDM]{1,6})\.?$/;
+      const romanWithTitleRe = /^([IVXLCDM]{1,6})\.\s+(.+)$/;
 
-        let matchedHeading = null;
-        if (isSingleShortLine) {
-          const chMatch = firstLine.match(chapterHeadingRe);
-          if (chMatch) {
-            matchedHeading = {
-              label: `Chapter ${chMatch[1].toUpperCase()}`,
-              title: (chMatch[2] || '').trim()
-            };
-          } else if (bareRomanRe.test(firstLine) && firstLine === firstLine.toUpperCase()) {
-            matchedHeading = {
-              label: `Chapter ${firstLine.replace(/\.$/, '')}`,
-              title: ''
+      const formatPartLabel = (kind, numToken) => {
+        const k = kind.charAt(0).toUpperCase() + kind.slice(1).toLowerCase();
+        const n = /^[IVXLCDM]+$/.test(numToken) ? numToken : toCleanTitleCase(numToken);
+        return `${k} ${n}`;
+      };
+
+      const formatChapterNum = (numToken) => {
+        if (/^\d+$/.test(numToken)) return numToken;
+        if (/^[IVXLCDM]+$/i.test(numToken) && numToken.length <= 6 && !/^(ONE|TWO|SIX|TEN)$/i.test(numToken)) {
+          return numToken.toUpperCase();
+        }
+        return toCleanTitleCase(numToken);
+      };
+
+      const matchHeadingBlock = (block) => {
+        const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+        // Ignore multi-line Table of Contents blocks (3+ lines) or overly long lines
+        if (lines.length === 0 || lines.length > 2 || block.length > 130) return null;
+
+        const firstLine = lines[0];
+        const secondLine = lines[1] || '';
+
+        const partMatch = firstLine.match(partHeadingRe);
+        if (partMatch) {
+          return {
+            type: 'part',
+            partLabel: formatPartLabel(partMatch[1], partMatch[2])
+          };
+        }
+
+        const chMatch = firstLine.match(chapterHeadingRe);
+        if (chMatch) {
+          const rawTitle = (chMatch[2] || secondLine || '').replace(/^[\s.:—–-]+/, '').trim();
+          return {
+            type: 'chapter',
+            baseLabel: `Chapter ${formatChapterNum(chMatch[1])}`,
+            title: toCleanTitleCase(rawTitle)
+          };
+        }
+
+        if (bareRomanRe.test(firstLine) && firstLine === firstLine.toUpperCase()) {
+          return {
+            type: 'chapter',
+            baseLabel: `Chapter ${firstLine.replace(/\.$/, '')}`,
+            title: toCleanTitleCase(secondLine)
+          };
+        }
+
+        const romTitleMatch = firstLine.match(romanWithTitleRe);
+        if (romTitleMatch && romTitleMatch[1] === romTitleMatch[1].toUpperCase() && !secondLine) {
+          const candidateTitle = romTitleMatch[2].trim();
+          // Guard against accidental prose starting with "I. Something..."
+          if (candidateTitle.length <= 75 && !/[.!?]["”’']?$/.test(candidateTitle)) {
+            return {
+              type: 'chapter',
+              baseLabel: `Chapter ${romTitleMatch[1]}`,
+              title: toCleanTitleCase(candidateTitle)
             };
           }
         }
 
-        if (matchedHeading) {
+        return null;
+      };
+
+      const rawSections = [];
+      let current = null;
+      let currentPart = '';
+
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+        const heading = matchHeadingBlock(block);
+
+        if (heading) {
+          if (heading.type === 'part') {
+            currentPart = heading.partLabel;
+            continue;
+          }
+
           if (current) rawSections.push(current);
+
+          let title = heading.title;
+          // If chapter heading had no inline title, check if the very next block is a standalone chapter title (e.g. Little Women: "PLAYING PILGRIMS")
+          if (!title && i + 1 < blocks.length) {
+            const nextBlock = blocks[i + 1];
+            const nextIsSingleShortLine = !nextBlock.includes('\n') && nextBlock.length <= 85;
+            const nextIsHeading = Boolean(matchHeadingBlock(nextBlock));
+            const looksLikeSentence = /[.!?]["”’']?$/.test(nextBlock) && nextBlock.length > 45;
+            if (nextIsSingleShortLine && !nextIsHeading && !looksLikeSentence && !isSceneDivider(nextBlock)) {
+              title = toCleanTitleCase(nextBlock);
+              i++;
+            }
+          }
+
           current = {
-            label: matchedHeading.label,
-            title: matchedHeading.title,
+            part: currentPart,
+            baseLabel: heading.baseLabel,
+            label: currentPart ? `${currentPart} · ${heading.baseLabel}` : heading.baseLabel,
+            title: title || heading.baseLabel,
             paragraphs: []
           };
           continue;
@@ -2037,7 +2184,7 @@
       // Filter out Table of Contents stubs, dedications ("Once again to Zelda"), and short epigraphs
       const validChapters = rawSections.filter(sec => {
         const bodyLen = sec.paragraphs.join(' ').length;
-        return bodyLen >= 800;
+        return bodyLen >= 500;
       });
 
       if (!validChapters.length) {
@@ -2109,7 +2256,10 @@
       const paragraphsEl = document.getElementById('paragraphs-container');
       const revealControls = document.getElementById('reveal-controls');
 
-      if (paragraphsEl) paragraphsEl.innerHTML = '';
+      if (paragraphsEl) {
+        paragraphsEl.innerHTML = '';
+        renderedChapterKey = null;
+      }
       if (revealControls) revealControls.classList.add('hidden');
       if (loadingBox) loadingBox.classList.remove('hidden');
       if (fallbackWrap) fallbackWrap.classList.add('hidden');
@@ -2127,7 +2277,7 @@
 
       if (!rawText) {
         if (loadingMsg) loadingMsg.textContent = 'Could not reach Project Gutenberg mirrors right now.';
-        if (loadingSub) loadingSub.textContent = 'Load a local .txt copy below, or use Paste Text in the Library.';
+        if (loadingSub) loadingSub.textContent = 'You can retry or load a local .txt copy below.';
         if (fallbackWrap) fallbackWrap.classList.remove('hidden');
         return false;
       }
@@ -2431,6 +2581,16 @@
       return audioCtx;
     }
 
+    function suspendAudioContextIfIdle() {
+      if (noiseType === 'off' && waveType === 'off' && audioCtx && audioCtx.state === 'running') {
+        setTimeout(() => {
+          if (noiseType === 'off' && waveType === 'off' && audioCtx && audioCtx.state === 'running') {
+            audioCtx.suspend().catch(() => {});
+          }
+        }, 280);
+      }
+    }
+
     function stopNoiseNodes() {
       if (noiseGain && audioCtx) {
         try { noiseGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08); } catch (e) {}
@@ -2446,6 +2606,7 @@
           try { if (oldLfo) { oldLfo.stop(); oldLfo.disconnect(); } } catch (e) {}
         }, 260);
       }
+      suspendAudioContextIfIdle();
     }
 
     function stopWaveNodes() {
@@ -2463,6 +2624,7 @@
           try { if (oldR) { oldR.stop(); oldR.disconnect(); } } catch (e) {}
         }, 260);
       }
+      suspendAudioContextIfIdle();
     }
 
     function stopAllAudio() {
@@ -2470,6 +2632,7 @@
       waveType = 'off';
       stopNoiseNodes();
       stopWaveNodes();
+      suspendAudioContextIfIdle();
       updateNoiseUI();
     }
 
@@ -2503,7 +2666,6 @@
             data[i] = (Math.random() * 2 - 1) * 0.28;
           }
         } else if (type === 'hearth') {
-          // Warm low cabin/fireplace rumble with soft occasional crackle pops
           let lastOut = 0;
           for (let i = 0; i < length; i++) {
             const white = Math.random() * 2 - 1;
@@ -2515,7 +2677,6 @@
             data[i] = Math.max(-1, Math.min(1, sample));
           }
         } else {
-          // Pink noise base (used for both Pink and gentle Rain)
           let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
           for (let i = 0; i < length; i++) {
             const white = Math.random() * 2 - 1;
@@ -2557,7 +2718,6 @@
         noiseGain.gain.setValueAtTime(0.0001, ctx.currentTime);
         noiseGain.gain.setTargetAtTime(state.noiseVolume, ctx.currentTime, 0.15);
 
-        // Subtle slow rainfall swell modulation for Rain mode
         if (type === 'rain') {
           noiseLfo = ctx.createOscillator();
           noiseLfoGain = ctx.createGain();
@@ -2607,7 +2767,6 @@
         oscL.connect(merger, 0, 0);
         oscR.connect(merger, 0, 1);
 
-        // Keep binaural beats gentle (~22% of noise slider) so they sit softly underneath
         waveGain = ctx.createGain();
         waveGain.gain.setValueAtTime(0.0001, ctx.currentTime);
         waveGain.gain.setTargetAtTime(state.noiseVolume * 0.22, ctx.currentTime, 0.22);
@@ -2881,14 +3040,19 @@
           chapterTitle: chapter.title || '',
           sentIdx,
           text,
-          savedAt: Date.now()
+          createdAt: Date.now()
         });
-        showSaveLineToast('Saved to Commonplace Book');
+        showSaveLineToast('Line saved');
       }
 
-      saveState();
+      saveState(true);
       updateSavedLinesCountUI();
-      renderReaderParagraphs();
+      if (renderedSentenceEls[sentIdx]) {
+        const nowSaved = isSentenceSaved(book.id, chapterIdx, sentIdx);
+        renderedSentenceEls[sentIdx].classList.toggle('is-sent-saved', nowSaved);
+      }
+      updateInlineSaveChip(book.id, chapterIdx, getBookProgress(book.id).sentIdx);
+      positionMarginSaveBtn();
     }
 
     function toggleSaveCurrentSentence(event) {
@@ -3061,10 +3225,20 @@
     function removeSavedLine(lineId) {
       if (!Array.isArray(state.savedLines)) return;
       state.savedLines = state.savedLines.filter(item => item.id !== lineId);
-      saveState();
+      saveState(true);
       updateSavedLinesCountUI();
       renderLinesDrawer();
-      if (state.currentBookId) renderReaderParagraphs();
+      if (state.currentBookId) {
+        const book = getCurrentBook();
+        if (book) {
+          const { chapterIdx } = getCurrentChapter(book);
+          renderedSentenceEls.forEach((el, idx) => {
+            el.classList.toggle('is-sent-saved', isSentenceSaved(book.id, chapterIdx, idx));
+          });
+          updateInlineSaveChip(book.id, chapterIdx, getBookProgress(book.id).sentIdx);
+          positionMarginSaveBtn();
+        }
+      }
     }
 
     function copySingleSavedLine(lineId, btnEl) {
@@ -3274,13 +3448,127 @@
       }).join('');
     }
 
-    function renderReaderParagraphs(justRevealedIdx = -1) {
+    function getChapterRenderSignature(book, chapterIdx) {
+      const pinnedKeys = state.pinnedGlosses && state.pinnedGlosses[book.id]
+        ? Object.keys(state.pinnedGlosses[book.id]).sort().join(',')
+        : '';
+      return `${book.id}:${chapterIdx}:${state.fixationAnchors ? 1 : 0}:${state.prosodyEmphasis ? 1 : 0}:${state.clauseBreathing ? 1 : 0}:${pinnedKeys}`;
+    }
+
+    function ensureInlineSaveChip() {
+      if (!inlineSaveChipEl) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'inline-save-chip';
+        btn.innerHTML = '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>';
+        inlineSaveChipEl = btn;
+      }
+      return inlineSaveChipEl;
+    }
+
+    function updateInlineSaveChip(bookId, chapterIdx, currentSentIdx) {
+      const mode = state.readingMode || 'reveal';
+      const isStepMode = mode === 'reveal' || mode === 'spotlight';
+      const chip = ensureInlineSaveChip();
+
+      if (!isStepMode || !renderedSentenceEls[currentSentIdx]) {
+        if (chip.parentNode) chip.parentNode.removeChild(chip);
+        return;
+      }
+
+      const activeSpan = renderedSentenceEls[currentSentIdx];
+      const isSaved = isSentenceSaved(bookId, chapterIdx, currentSentIdx);
+      chip.classList.toggle('is-saved', isSaved);
+      chip.title = isSaved ? 'Remove from Saved Lines' : 'Save line';
+      chip.setAttribute('aria-label', isSaved ? 'Remove saved line' : 'Save line');
+      chip.onclick = (e) => toggleSaveSentence(currentSentIdx, e);
+      const svg = chip.querySelector('svg');
+      if (svg) svg.setAttribute('fill', isSaved ? 'currentColor' : 'none');
+
+      if (activeSpan.nextSibling !== chip) {
+        activeSpan.insertAdjacentElement('afterend', chip);
+      }
+    }
+
+    function buildChapterDOM(book, chapter, chapterIdx) {
+      const container = document.getElementById('paragraphs-container');
+      if (!container) return;
+
+      const paragraphs = chapter.paragraphs || [];
+      const mergedGlosses = getMergedGlosses(book);
+      const htmlParts = [];
+      const blockMeta = [];
+      let globalSentIdx = 0;
+
+      paragraphs.forEach((rawPara) => {
+        const trimmed = String(rawPara || '').trim();
+        if (!trimmed) return;
+
+        if (isSceneDivider(trimmed)) {
+          htmlParts.push('<div class="scene-divider">&bull; &bull; &bull;</div>');
+          blockMeta.push({ isDivider: true, afterSentIdx: globalSentIdx });
+          return;
+        }
+
+        const sentences = splitIntoSentences(trimmed);
+        const firstSentIdx = globalSentIdx;
+        const sentSpans = [];
+
+        sentences.forEach((sentText) => {
+          const sentIdx = globalSentIdx++;
+          const isSaved = isSentenceSaved(book.id, chapterIdx, sentIdx);
+          const html = formatSentenceHtml(sentText, mergedGlosses);
+          sentSpans.push(
+            `<span class="reader-sentence${isSaved ? ' is-sent-saved' : ''}" data-sent-idx="${sentIdx}" onclick="handleSentenceClick(${sentIdx}, event)">${html}</span>`
+          );
+        });
+
+        if (sentSpans.length > 0) {
+          htmlParts.push(`<p class="reader-paragraph is-active">${sentSpans.join(' ')}</p>`);
+          blockMeta.push({ isDivider: false, firstSentIdx, lastSentIdx: globalSentIdx - 1 });
+        }
+      });
+
+      container.innerHTML = htmlParts.join('');
+      renderedSentenceEls = Array.from(container.querySelectorAll('.reader-sentence'));
+      const childEls = Array.from(container.children);
+      renderedParagraphMeta = blockMeta.map((m, i) => ({ ...m, el: childEls[i] }));
+      renderedTotalSentences = renderedSentenceEls.length;
+      chapter._sentenceCount = renderedTotalSentences;
+      renderedChapterKey = getChapterRenderSignature(book, chapterIdx);
+      lastRenderedMode = null;
+      lastRenderedSentIdx = null;
+    }
+
+    function applySentenceStateClass(span, idx, mode, currentSentIdx, justRevealedIdx) {
+      span.classList.remove('is-sent-active', 'is-sent-spotlight', 'is-sent-past', 'is-sent-dimmed', 'is-sent-hidden', 'sent-reveal-enter');
+      if (mode === 'reveal') {
+        if (idx > currentSentIdx) {
+          span.classList.add('is-sent-hidden');
+        } else if (idx === currentSentIdx) {
+          span.classList.add('is-sent-active');
+          if (idx === justRevealedIdx) span.classList.add('sent-reveal-enter');
+        } else {
+          span.classList.add('is-sent-past');
+        }
+      } else if (mode === 'spotlight') {
+        span.classList.add(idx === currentSentIdx ? 'is-sent-spotlight' : 'is-sent-dimmed');
+      } else {
+        span.classList.add('is-sent-active');
+      }
+    }
+
+    function renderReaderParagraphs(justRevealedIdx = -1, forceRebuild = false) {
       const book = getCurrentBook();
       if (!book) return;
       const { chapter, chapterIdx } = getCurrentChapter(book);
       if (!chapter) return;
 
-      const container = document.getElementById('paragraphs-container');
+      const signature = getChapterRenderSignature(book, chapterIdx);
+      if (forceRebuild || renderedChapterKey !== signature) {
+        buildChapterDOM(book, chapter, chapterIdx);
+      }
+
       const revealControls = document.getElementById('reveal-controls');
       const revealCounter = document.getElementById('reveal-counter');
       const prevBtn = document.getElementById('prev-para-btn');
@@ -3292,8 +3580,7 @@
       const oasisPrev = document.getElementById('oasis-prev-btn');
       const oasisNext = document.getElementById('oasis-next-btn');
 
-      const paragraphs = chapter.paragraphs || [];
-      const totalSentences = getChapterSentenceCount(chapter);
+      const totalSentences = renderedTotalSentences;
       const prog = getBookProgress(book.id);
       const currentSentIdx = Math.min(Math.max(0, prog.sentIdx), Math.max(0, totalSentences - 1));
 
@@ -3303,64 +3590,49 @@
 
       const mode = state.readingMode || 'reveal';
       const isStepMode = mode === 'reveal' || mode === 'spotlight';
-      let globalSentIdx = 0;
-      const paraHtmlParts = [];
 
-      paragraphs.forEach((rawPara) => {
-        const trimmed = String(rawPara || '').trim();
-        if (!trimmed) return;
-
-        if (isSceneDivider(trimmed)) {
-          if (mode !== 'reveal' || globalSentIdx <= currentSentIdx) {
-            paraHtmlParts.push('<div class="scene-divider">&bull; &bull; &bull;</div>');
+      // Incremental class updates (avoids rebuilding chapter DOM on every tap)
+      if (lastRenderedMode === mode && lastRenderedSentIdx !== null) {
+        if (mode === 'spotlight') {
+          if (renderedSentenceEls[lastRenderedSentIdx]) {
+            applySentenceStateClass(renderedSentenceEls[lastRenderedSentIdx], lastRenderedSentIdx, mode, currentSentIdx, -1);
           }
-          return;
-        }
-
-        const sentences = splitIntoSentences(trimmed);
-        const sentSpans = [];
-
-        sentences.forEach((sentText) => {
-          const sentIdx = globalSentIdx++;
-          if (mode === 'reveal' && sentIdx > currentSentIdx) {
-            return;
+          if (renderedSentenceEls[currentSentIdx]) {
+            applySentenceStateClass(renderedSentenceEls[currentSentIdx], currentSentIdx, mode, currentSentIdx, -1);
           }
-
-          let cls = 'reader-sentence ';
-          if (mode === 'reveal') {
-            if (sentIdx === currentSentIdx) {
-              cls += 'is-sent-active';
-              if (sentIdx === justRevealedIdx) cls += ' sent-reveal-enter';
-            } else {
-              cls += 'is-sent-past';
+        } else if (mode === 'reveal') {
+          const rangeStart = Math.min(lastRenderedSentIdx, currentSentIdx);
+          const rangeEnd = Math.max(lastRenderedSentIdx, currentSentIdx);
+          for (let i = rangeStart; i <= rangeEnd; i++) {
+            if (renderedSentenceEls[i]) {
+              applySentenceStateClass(renderedSentenceEls[i], i, mode, currentSentIdx, justRevealedIdx);
             }
-          } else if (mode === 'spotlight') {
-            cls += sentIdx === currentSentIdx ? 'is-sent-spotlight' : 'is-sent-dimmed';
-          } else {
-            cls += 'is-sent-active';
           }
-
-          const isSaved = isSentenceSaved(book.id, chapterIdx, sentIdx);
-          if (isSaved) cls += ' is-sent-saved';
-
-          const html = formatSentenceHtml(sentText, getMergedGlosses(book));
-          const inlineSaveBtn = (isStepMode && sentIdx === currentSentIdx)
-            ? `<button type="button" class="inline-save-chip ${isSaved ? 'is-saved' : ''}" onclick="toggleSaveSentence(${sentIdx}, event)" title="${isSaved ? 'Remove from Saved Lines' : 'Save line'}" aria-label="${isSaved ? 'Remove saved line' : 'Save line'}"><svg class="w-3 h-3" viewBox="0 0 24 24" fill="${isSaved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.9L12 16.6 7.1 20.2 9 14.3l-5-3.6 6.1-1.9L12 3z" /></svg></button>`
-            : '';
-          sentSpans.push(
-            `<span class="${cls}" data-sent-idx="${sentIdx}" onclick="handleSentenceClick(${sentIdx}, event)">${html}</span>${inlineSaveBtn}`
-          );
-        });
-
-        if (sentSpans.length > 0) {
-          paraHtmlParts.push(`<p class="reader-paragraph is-active">${sentSpans.join(' ')}</p>`);
+          for (let i = 0; i < renderedParagraphMeta.length; i++) {
+            const meta = renderedParagraphMeta[i];
+            const shouldHide = meta.isDivider
+              ? meta.afterSentIdx > currentSentIdx
+              : meta.firstSentIdx > currentSentIdx;
+            meta.el.classList.toggle('is-para-hidden', shouldHide);
+          }
         }
-      });
-
-      if (container) {
-        container.innerHTML = paraHtmlParts.join('');
+      } else {
+        for (let i = 0; i < renderedSentenceEls.length; i++) {
+          applySentenceStateClass(renderedSentenceEls[i], i, mode, currentSentIdx, justRevealedIdx);
+        }
+        for (let i = 0; i < renderedParagraphMeta.length; i++) {
+          const meta = renderedParagraphMeta[i];
+          const shouldHide = mode === 'reveal' && (meta.isDivider
+            ? meta.afterSentIdx > currentSentIdx
+            : meta.firstSentIdx > currentSentIdx);
+          meta.el.classList.toggle('is-para-hidden', shouldHide);
+        }
       }
 
+      lastRenderedMode = mode;
+      lastRenderedSentIdx = currentSentIdx;
+
+      updateInlineSaveChip(book.id, chapterIdx, currentSentIdx);
       requestAnimationFrame(() => positionMarginSaveBtn());
 
       if (progressBar) {
@@ -3423,7 +3695,6 @@
       const dt = Math.min((now - scrollSpringLastTime) / 1000, 0.05);
       scrollSpringLastTime = now;
 
-      // Natural angular frequency (rad/s): calm, unhurried glide (~0.65s settle)
       const omega = 6.2;
       const displacement = scrollSpringPos - scrollSpringTarget;
       const decay = Math.exp(-omega * dt);
@@ -3436,7 +3707,6 @@
 
       window.scrollTo(0, scrollSpringPos);
 
-      // Settle cleanly when within sub-pixel distance and near-zero velocity
       if (Math.abs(newDisplacement) < 0.35 && Math.abs(newVelocity) < 0.5) {
         window.scrollTo(0, scrollSpringTarget);
         scrollSpringPos = scrollSpringTarget;
@@ -3455,7 +3725,6 @@
         if (!activeEl) return;
 
         const rect = activeEl.getBoundingClientRect();
-        // Optical reading center sits slightly above geometric center (~45% viewport height)
         const opticalAnchor = window.innerHeight * 0.45;
         const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         const rawTarget = window.scrollY + rect.top + rect.height / 2 - opticalAnchor;
@@ -3468,7 +3737,6 @@
           return;
         }
 
-        // Soft eye-comfort deadzone: ignore tiny micro-shifts (e.g., two short sentences on the same line)
         const distanceFromCurrent = Math.abs(clampedTarget - window.scrollY);
         if (!forceCenter && scrollSpringRaf === null && distanceFromCurrent < 14) {
           return;
@@ -3476,7 +3744,6 @@
 
         scrollSpringTarget = clampedTarget;
 
-        // If the spring is already in motion, smoothly retarget while preserving current velocity
         if (scrollSpringRaf === null) {
           scrollSpringPos = window.scrollY;
           scrollSpringVel = 0;
@@ -3491,7 +3758,6 @@
       const book = getCurrentBook();
       if (!book) return;
 
-      // Debounce single-click slightly so double-clicking a word to look it up never advances the sentence
       clearTimeout(sentenceClickTimer);
       sentenceClickTimer = setTimeout(() => {
         const activeBook = getCurrentBook();
@@ -3562,7 +3828,7 @@
       toggleToolbar(false);
 
       state.currentBookId = null;
-      saveState();
+      saveState(true);
 
       document.getElementById('reader-view').classList.add('hidden');
       document.getElementById('top-progress-wrap').classList.add('hidden');
@@ -3751,7 +4017,6 @@
       const containerEl = targetNode.parentElement && targetNode.parentElement.closest('.reader-sentence');
       const rootNode = containerEl || targetNode;
 
-      // Walk all text nodes in the sentence so words split across spans (e.g., Fixation Anchors) stay whole
       const textNodes = [];
       if (rootNode.nodeType === Node.TEXT_NODE) {
         textNodes.push(rootNode);
@@ -3791,7 +4056,6 @@
       while (start > 0 && isWordChar(fullText[start - 1])) start--;
       while (end < fullText.length && isWordChar(fullText[end])) end++;
 
-      // Trim leading/trailing apostrophes or hyphens
       while (start < end && /[’'-]/.test(fullText[start])) start++;
       while (end > start && /[’'-]/.test(fullText[end - 1])) end--;
 
@@ -3995,7 +4259,6 @@
       const hit = getWordAndRectAtPoint(x, y);
       if (!hit || !hit.word) return;
 
-      // Clear native double-click highlight so the reading pane stays calm
       try {
         const sel = window.getSelection();
         if (sel) sel.removeAllRanges();
@@ -4287,6 +4550,74 @@
       openBook(id);
     }
 
+    function pickPlainTextFormatUrl(formats) {
+      if (!formats || typeof formats !== 'object') return null;
+      const keys = Object.keys(formats);
+      const preferred =
+        keys.find(k => /^text\/plain;\s*charset=utf-8/i.test(k)) ||
+        keys.find(k => /^text\/plain;\s*charset=us-ascii/i.test(k)) ||
+        keys.find(k => /^text\/plain/i.test(k));
+      if (!preferred) return null;
+      const url = formats[preferred];
+      return url && !/\.zip$/i.test(url) ? url : null;
+    }
+
+    function formatGutendexAuthor(authors) {
+      if (!Array.isArray(authors) || !authors.length || !authors[0].name) return 'Unknown Author';
+      const raw = authors[0].name;
+      if (raw.includes(',')) {
+        const parts = raw.split(',').map(s => s.trim());
+        return `${parts[1]} ${parts[0]}`.trim();
+      }
+      return raw;
+    }
+
+    function addGutenbergBookToLibrary(gutenbergId) {
+      const item = gutendexResultsMap[gutenbergId];
+      if (!item) return;
+
+      // If already in curated or custom library, open directly
+      const existing = getAllBooks().find(b => Number(b.gutenbergId) === Number(gutenbergId));
+      if (existing) {
+        openBook(existing.id);
+        return;
+      }
+
+      const id = `gutenberg_${gutenbergId}`;
+      const plainUrl = pickPlainTextFormatUrl(item.formats);
+      const authorName = formatGutendexAuthor(item.authors);
+      const palette = ['#5C6B73', '#7A5C58', '#4F6D5A', '#6D597A', '#8C6239', '#4A6FA5'];
+      const accent = palette[Number(gutenbergId) % palette.length];
+
+      const newBook = {
+        id,
+        gutenbergId: Number(gutenbergId),
+        title: item.title || `Gutenberg #${gutenbergId}`,
+        author: authorName,
+        year: 'Gutenberg',
+        accent,
+        readingTime: 'Full Book',
+        isFullBook: true,
+        sourceUrls: gutenbergMirrors(gutenbergId, null, plainUrl),
+        chapterLabel: 'Chapter I',
+        chapterTitle: item.title || `Gutenberg #${gutenbergId}`,
+        editionNote: `Public Domain Edition via Project Gutenberg (#${gutenbergId})`,
+        orientation: 'Added from Project Gutenberg via Gutendex and saved to your Folio Library.',
+        characters: [],
+        cast: [],
+        glosses: {},
+        paragraphs: [
+          'Loading full public domain text from Project Gutenberg...'
+        ]
+      };
+
+      if (!state.customBooks) state.customBooks = [];
+      state.customBooks.unshift(newBook);
+      saveState();
+      renderLibrary();
+      openBook(id);
+    }
+
     async function handleGutenbergSearch(event) {
       event.preventDefault();
       const input = document.getElementById('gutenberg-input');
@@ -4312,19 +4643,27 @@
 
         statusEl.textContent = `Showing ${results.length} public domain results from Project Gutenberg:`;
         resultsEl.innerHTML = results.map(item => {
-          const authorName = (item.authors && item.authors[0] && item.authors[0].name) || 'Unknown Author';
+          gutendexResultsMap[item.id] = item;
+          const authorName = formatGutendexAuthor(item.authors);
           const gutenbergUrl = `https://www.gutenberg.org/ebooks/${item.id}`;
+          const alreadyInLib = getAllBooks().some(b => Number(b.gutenbergId) === Number(item.id));
           return `
             <div class="p-4 rounded-2xl surface-subtle flex flex-col justify-between gap-3">
               <div>
                 <h3 class="font-editorial text-lg font-medium leading-snug">${escapeHtml(item.title)}</h3>
                 <p class="text-xs mt-0.5" style="color: var(--text-secondary);">${escapeHtml(authorName)}</p>
               </div>
-              <div class="flex items-center justify-between gap-2 pt-2 border-t" style="border-color: var(--border-subtle);">
-                <span class="text-[11px]" style="color: var(--text-muted);">Gutenberg #${item.id}</span>
-                <a href="${gutenbergUrl}" target="_blank" rel="noopener noreferrer" class="text-xs font-medium hover:underline" style="color: var(--accent);">
-                  View on Gutenberg &rarr;
+              <div class="flex items-center justify-between gap-2 pt-2.5 border-t" style="border-color: var(--border-subtle);">
+                <a href="${gutenbergUrl}" target="_blank" rel="noopener noreferrer" class="text-[11px] hover:underline" style="color: var(--text-muted);">
+                  Gutenberg #${item.id} &nearr;
                 </a>
+                <button
+                  type="button"
+                  onclick="addGutenbergBookToLibrary(${Number(item.id)})"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium btn-accent"
+                >
+                  ${alreadyInLib ? 'Open in Folio' : 'Add & Read'}
+                </button>
               </div>
             </div>
           `;
@@ -4384,7 +4723,6 @@
         }
       });
 
-      // Double-click (desktop) and double-tap (touch) on any word to look up its simplified meaning
       const paragraphsEl = document.getElementById('paragraphs-container');
       if (paragraphsEl) {
         paragraphsEl.addEventListener('dblclick', (e) => {
@@ -4414,10 +4752,14 @@
       document.addEventListener('pointermove', (e) => {
         if (!state.readingRuler || !state.currentBookId) return;
         const ruler = document.getElementById('reading-ruler');
-        if (ruler) ruler.style.top = `${e.clientY}px`;
+        if (ruler) ruler.style.transform = `translate3d(0, ${e.clientY}px, 0) translateY(-50%)`;
+      }, { passive: true });
+
+      window.addEventListener('pagehide', flushPendingSave);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushPendingSave();
       });
 
-      // Track reading progress in Flow mode & gently quiet the topbar on scroll
       window.addEventListener('scroll', () => {
         if (!state.currentBookId) return;
         const topbar = document.getElementById('reader-topbar');
@@ -4454,7 +4796,6 @@
         }
       }, { passive: true });
 
-      // Immediately yield control if the reader manually scrolls via trackpad, wheel, or touch
       window.addEventListener('wheel', cancelScrollSpring, { passive: true });
       window.addEventListener('touchmove', cancelScrollSpring, { passive: true });
       window.addEventListener('resize', () => {
@@ -4463,6 +4804,7 @@
     }
 
     function initApp() {
+      cleanupOldBookCaches();
       loadState();
       setTheme(state.theme);
       setReadingMode(state.readingMode);
