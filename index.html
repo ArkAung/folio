@@ -696,7 +696,7 @@
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span><strong style="color: var(--text-secondary);">Space / &rarr; / &darr;</strong> Next sentence</span>
             <span><strong style="color: var(--text-secondary);">&larr; / &uarr;</strong> Previous sentence</span>
-            <span><strong style="color: var(--text-secondary);">Tap text</strong> Advance or focus</span>
+            <span><strong style="color: var(--text-secondary);">Double-tap word</strong> Define</span>
           </div>
           <button type="button" onclick="dismissShortcutHint()" class="btn-ghost p-1 rounded-md shrink-0" aria-label="Dismiss shortcut hint">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -1038,6 +1038,13 @@
       </button>
     </div>
     <p id="gloss-definition" class="text-xs sm:text-sm leading-relaxed" style="color: var(--text-secondary);"></p>
+    <div id="gloss-synonyms" class="hidden flex-wrap gap-1.5 mt-2.5"></div>
+    <div id="gloss-pin-wrap" class="hidden mt-3 pt-2.5 border-t flex items-center justify-between" style="border-color: var(--border-subtle);">
+      <span id="gloss-source-note" class="text-[10px]" style="color: var(--text-muted);"></span>
+      <button id="gloss-pin-btn" type="button" onclick="togglePinCurrentGloss()" class="text-[11px] font-medium px-2.5 py-1 rounded-lg surface-subtle hover:opacity-90 transition-opacity" style="color: var(--accent);">
+        Underline in book
+      </button>
+    </div>
   </div>
 
   <!-- =========================================================
@@ -1079,6 +1086,7 @@
     const STORAGE_KEY = 'folio_reader_state_v2';
     const COOKIE_KEY = 'folio_last_read_v1';
     const FULLBOOK_CACHE_PREFIX = 'folio_fullbook_v3_';
+    const DICT_CACHE_KEY = 'folio_dict_cache_v1';
 
     function gutenbergMirrors(id, gitenbergRepo) {
       const direct = `https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`;
@@ -1264,12 +1272,18 @@
       progress: {},
       bookmarks: {},
       customBooks: [],
-      customCast: {}
+      customCast: {},
+      pinnedGlosses: {}
     };
 
     const loadedChaptersCache = {};
     let toolbarOpen = false;
     let activeGlossElement = null;
+    let glossPopoverOpen = false;
+    let currentPopoverWordData = null;
+    let lookupRequestId = 0;
+    let sentenceClickTimer = null;
+    let lastTouchTap = { time: 0, x: 0, y: 0 };
     let topbarFadeTimeout = null;
     let flowScrollTimeout = null;
     let resumeToastTimeout = null;
@@ -2562,7 +2576,7 @@
             cls += 'is-sent-active';
           }
 
-          const html = formatSentenceHtml(sentText, book.glosses);
+          const html = formatSentenceHtml(sentText, getMergedGlosses(book));
           sentSpans.push(
             `<span class="${cls}" data-sent-idx="${sentIdx}" onclick="handleSentenceClick(${sentIdx}, event)">${html}</span>`
           );
@@ -2705,27 +2719,36 @@
       if (event && event.target.closest('.gloss-term')) return;
       const book = getCurrentBook();
       if (!book) return;
-      const { chapter, chapterIdx } = getCurrentChapter(book);
-      const total = getChapterSentenceCount(chapter);
-      const prog = getBookProgress(book.id);
 
-      if (state.readingMode === 'reveal') {
-        if (sentIdx === prog.sentIdx) {
-          if (prog.sentIdx < total - 1) stepSentence(1);
-        } else {
-          setBookProgress(book.id, chapterIdx, sentIdx);
-          saveState();
-          renderReaderParagraphs();
-          updateBookmarkUI();
-          scrollActiveSentenceToCenter(sentIdx, true);
+      // Debounce single-click slightly so double-clicking a word to look it up never advances the sentence
+      clearTimeout(sentenceClickTimer);
+      sentenceClickTimer = setTimeout(() => {
+        const activeBook = getCurrentBook();
+        if (!activeBook) return;
+        const { chapter, chapterIdx } = getCurrentChapter(activeBook);
+        const total = getChapterSentenceCount(chapter);
+        const prog = getBookProgress(activeBook.id);
+
+        if (state.readingMode === 'reveal') {
+          if (sentIdx === prog.sentIdx) {
+            if (prog.sentIdx < total - 1) stepSentence(1);
+          } else {
+            setBookProgress(activeBook.id, chapterIdx, sentIdx);
+            saveState();
+            renderReaderParagraphs();
+            updateBookmarkUI();
+            scrollActiveSentenceToCenter(sentIdx, true);
+          }
+        } else if (state.readingMode === 'spotlight') {
+          if (sentIdx !== prog.sentIdx) {
+            setBookProgress(activeBook.id, chapterIdx, sentIdx);
+            saveState();
+            renderReaderParagraphs();
+            updateBookmarkUI();
+            scrollActiveSentenceToCenter(sentIdx, true);
+          }
         }
-      } else if (state.readingMode === 'spotlight') {
-        setBookProgress(book.id, chapterIdx, sentIdx);
-        saveState();
-        renderReaderParagraphs();
-        updateBookmarkUI();
-        scrollActiveSentenceToCenter(sentIdx, true);
-      }
+      }, 210);
     }
 
     function stepSentence(delta) {
@@ -2781,36 +2804,40 @@
     }
 
     /* =========================================================
-       INLINE GLOSS POPOVER
+       INLINE GLOSS POPOVER & ON-DEMAND WORD LOOKUP
        ========================================================= */
-    function handleGlossClick(el, event) {
-      if (event) event.stopPropagation();
-      const book = getCurrentBook();
-      if (!book || !book.glosses) return;
+    function getMergedGlosses(book) {
+      if (!book) return {};
+      const pinned = (state.pinnedGlosses && state.pinnedGlosses[book.id]) || {};
+      return { ...pinned, ...(book.glosses || {}) };
+    }
 
-      const key = el.getAttribute('data-gloss-key');
-      const gloss = book.glosses[key];
-      if (!gloss) return;
-
-      if (activeGlossElement === el) {
-        closeGlossPopover();
-        return;
+    function getDictCache() {
+      try {
+        const raw = localStorage.getItem(DICT_CACHE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
       }
+    }
 
-      closeGlossPopover();
-      activeGlossElement = el;
-      el.classList.add('is-open');
+    function setDictCacheEntry(wordKey, entry) {
+      try {
+        const cache = getDictCache();
+        const keys = Object.keys(cache);
+        if (keys.length > 250) {
+          delete cache[keys[0]];
+        }
+        cache[wordKey] = entry;
+        localStorage.setItem(DICT_CACHE_KEY, JSON.stringify(cache));
+      } catch (e) {}
+    }
 
+    function positionGlossPopover(rect) {
       const popover = document.getElementById('gloss-popover');
-      document.getElementById('gloss-category').textContent = gloss.category || 'Note';
-      document.getElementById('gloss-term-title').textContent = key;
-      document.getElementById('gloss-definition').textContent = gloss.definition || '';
-
-      popover.classList.remove('hidden');
-
-      const rect = el.getBoundingClientRect();
+      if (!popover || !rect) return;
       const popW = popover.offsetWidth || 288;
-      const popH = popover.offsetHeight || 120;
+      const popH = popover.offsetHeight || 130;
 
       let left = rect.left + rect.width / 2 - popW / 2;
       left = Math.max(16, Math.min(left, window.innerWidth - popW - 16));
@@ -2824,9 +2851,399 @@
       popover.style.top = `${top}px`;
     }
 
+    function renderGlossPopoverContent({ term, category, definition, synonyms = [], sourceNote = '', canPin = false, isCurated = false }) {
+      const popover = document.getElementById('gloss-popover');
+      if (!popover) return;
+
+      document.getElementById('gloss-category').textContent = category || 'Note';
+      document.getElementById('gloss-term-title').textContent = term || '';
+      document.getElementById('gloss-definition').textContent = definition || '';
+
+      const synWrap = document.getElementById('gloss-synonyms');
+      if (synWrap) {
+        if (synonyms && synonyms.length) {
+          synWrap.innerHTML = synonyms.slice(0, 3).map(s =>
+            `<span class="text-[11px] px-2 py-0.5 rounded-full" style="background: var(--accent-soft); color: var(--accent);">${escapeHtml(s)}</span>`
+          ).join('');
+          synWrap.classList.remove('hidden');
+          synWrap.classList.add('flex');
+        } else {
+          synWrap.innerHTML = '';
+          synWrap.classList.add('hidden');
+          synWrap.classList.remove('flex');
+        }
+      }
+
+      const pinWrap = document.getElementById('gloss-pin-wrap');
+      const pinBtn = document.getElementById('gloss-pin-btn');
+      const sourceEl = document.getElementById('gloss-source-note');
+      const book = getCurrentBook();
+
+      if (pinWrap && pinBtn && sourceEl) {
+        if (canPin && !isCurated && book) {
+          const isPinned = Boolean(
+            state.pinnedGlosses &&
+            state.pinnedGlosses[book.id] &&
+            state.pinnedGlosses[book.id][term.toLowerCase()]
+          );
+          sourceEl.textContent = sourceNote;
+          pinBtn.textContent = isPinned ? 'Underlined ✓' : 'Underline in book';
+          pinWrap.classList.remove('hidden');
+        } else {
+          pinWrap.classList.add('hidden');
+        }
+      }
+    }
+
+    function handleGlossClick(el, event) {
+      if (event) event.stopPropagation();
+      clearTimeout(sentenceClickTimer);
+      const book = getCurrentBook();
+      if (!book) return;
+
+      const merged = getMergedGlosses(book);
+      const key = el.getAttribute('data-gloss-key');
+      const gloss = merged[key] || merged[key && key.toLowerCase()];
+      if (!gloss) return;
+
+      if (activeGlossElement === el && glossPopoverOpen) {
+        closeGlossPopover();
+        return;
+      }
+
+      closeGlossPopover();
+      activeGlossElement = el;
+      glossPopoverOpen = true;
+      el.classList.add('is-open');
+
+      const isCurated = Boolean(book.glosses && book.glosses[key]);
+      currentPopoverWordData = {
+        term: key,
+        category: gloss.category || 'Note',
+        definition: gloss.definition || '',
+        synonyms: gloss.synonyms || [],
+        sourceNote: gloss.sourceNote || (isCurated ? 'Curated note' : 'Saved underline'),
+        canPin: !isCurated,
+        isCurated
+      };
+
+      const popover = document.getElementById('gloss-popover');
+      renderGlossPopoverContent(currentPopoverWordData);
+      popover.classList.remove('hidden');
+      positionGlossPopover(el.getBoundingClientRect());
+    }
+
+    function togglePinCurrentGloss() {
+      const book = getCurrentBook();
+      if (!book || !currentPopoverWordData || !currentPopoverWordData.term) return;
+
+      const key = currentPopoverWordData.term.toLowerCase();
+      if (!state.pinnedGlosses) state.pinnedGlosses = {};
+      if (!state.pinnedGlosses[book.id]) state.pinnedGlosses[book.id] = {};
+
+      if (state.pinnedGlosses[book.id][key]) {
+        delete state.pinnedGlosses[book.id][key];
+      } else {
+        state.pinnedGlosses[book.id][key] = {
+          category: currentPopoverWordData.category || 'Vocabulary',
+          definition: currentPopoverWordData.definition || '',
+          synonyms: currentPopoverWordData.synonyms || [],
+          sourceNote: currentPopoverWordData.sourceNote || 'Dictionary'
+        };
+      }
+
+      saveState();
+      renderGlossPopoverContent(currentPopoverWordData);
+      renderReaderParagraphs();
+    }
+
+    function getWordAndRectAtPoint(x, y) {
+      let range = null;
+      if (document.caretRangeFromPoint) {
+        range = document.caretRangeFromPoint(x, y);
+      } else if (document.caretPositionFromPoint) {
+        const pos = document.caretPositionFromPoint(x, y);
+        if (pos) {
+          range = document.createRange();
+          range.setStart(pos.offsetNode, pos.offset);
+          range.setEnd(pos.offsetNode, pos.offset);
+        }
+      }
+
+      if (!range || !range.startContainer || range.startContainer.nodeType !== Node.TEXT_NODE) {
+        return null;
+      }
+
+      const node = range.startContainer;
+      const text = node.textContent || '';
+      let start = range.startOffset;
+      let end = range.startOffset;
+
+      const isWordChar = (ch) => /[A-Za-z’'-]/.test(ch);
+      if (start > 0 && !isWordChar(text[start]) && isWordChar(text[start - 1])) {
+        start--;
+        end--;
+      }
+      if (!isWordChar(text[start])) return null;
+
+      while (start > 0 && isWordChar(text[start - 1])) start--;
+      while (end < text.length && isWordChar(text[end])) end++;
+
+      const word = text.slice(start, end).replace(/^[’'-]+|[’'-]+$/g, '');
+      if (!word || word.length < 2) return null;
+
+      const wordRange = document.createRange();
+      wordRange.setStart(node, start);
+      wordRange.setEnd(node, end);
+      const rect = wordRange.getBoundingClientRect();
+
+      return { word, rect };
+    }
+
+    function generateRootCandidates(rawWord) {
+      const w = rawWord.toLowerCase().replace(/’/g, "'").replace(/'s$/, '');
+      const candidates = [w];
+      const pushUnique = (c) => {
+        if (c && c.length >= 2 && !candidates.includes(c)) candidates.push(c);
+      };
+
+      if (w.endsWith('ies') && w.length > 4) pushUnique(w.slice(0, -3) + 'y');
+      if (w.endsWith('ied') && w.length > 4) pushUnique(w.slice(0, -3) + 'y');
+      if (w.endsWith('ing') && w.length > 5) {
+        const stem = w.slice(0, -3);
+        pushUnique(stem);
+        pushUnique(stem + 'e');
+        if (stem.length >= 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
+          pushUnique(stem.slice(0, -1));
+        }
+      }
+      if (w.endsWith('ed') && w.length > 4) {
+        const stem = w.slice(0, -2);
+        pushUnique(stem);
+        pushUnique(stem + 'e');
+        if (stem.length >= 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
+          pushUnique(stem.slice(0, -1));
+        }
+      }
+      if (w.endsWith('es') && w.length > 4) {
+        pushUnique(w.slice(0, -2));
+        pushUnique(w.slice(0, -1));
+      } else if (w.endsWith('s') && w.length > 3 && !w.endsWith('ss')) {
+        pushUnique(w.slice(0, -1));
+      }
+      if (w.endsWith('ly') && w.length > 4) {
+        pushUnique(w.slice(0, -2));
+        if (w.endsWith('ily')) pushUnique(w.slice(0, -3) + 'y');
+      }
+      if (w.endsWith('ness') && w.length > 6) {
+        pushUnique(w.slice(0, -4));
+        if (w.endsWith('iness')) pushUnique(w.slice(0, -5) + 'y');
+      }
+      return candidates;
+    }
+
+    function trimPlainDefinition(defText) {
+      const cleaned = String(defText || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned.length <= 165) return cleaned;
+      const cut = cleaned.slice(0, 162);
+      const lastSpace = cut.lastIndexOf(' ');
+      return (lastSpace > 100 ? cut.slice(0, lastSpace) : cut) + '…';
+    }
+
+    async function queryFreeDictionaryApi(word) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, {
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        if (!Array.isArray(data) || !data.length) return null;
+
+        const entry = data[0];
+        const meanings = entry.meanings || [];
+        if (!meanings.length) return null;
+
+        let chosenPos = meanings[0].partOfSpeech || 'word';
+        let chosenDef = '';
+        const synSet = new Set();
+
+        for (const m of meanings) {
+          (m.synonyms || []).forEach(s => { if (s && s.length <= 20) synSet.add(s); });
+          for (const d of (m.definitions || [])) {
+            (d.synonyms || []).forEach(s => { if (s && s.length <= 20) synSet.add(s); });
+            if (!chosenDef && d.definition) {
+              chosenDef = d.definition;
+              chosenPos = m.partOfSpeech || chosenPos;
+            }
+          }
+        }
+
+        if (!chosenDef) return null;
+        return {
+          term: entry.word || word,
+          category: `${chosenPos.toUpperCase()} · DICTIONARY`,
+          definition: trimPlainDefinition(chosenDef),
+          synonyms: Array.from(synSet).slice(0, 3),
+          sourceNote: 'Free Dictionary'
+        };
+      } catch (e) {
+        clearTimeout(timeoutId);
+        return null;
+      }
+    }
+
+    async function queryWiktionaryApi(word) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`, {
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        const enList = data && data.en;
+        if (!Array.isArray(enList) || !enList.length) return null;
+
+        for (const section of enList) {
+          const defs = section.definitions || [];
+          for (const d of defs) {
+            const plain = trimPlainDefinition(d.definition || '');
+            if (plain && plain.length > 4) {
+              return {
+                term: word,
+                category: `${(section.partOfSpeech || 'WORD').toUpperCase()} · WIKTIONARY`,
+                definition: plain,
+                synonyms: [],
+                sourceNote: 'Wiktionary'
+              };
+            }
+          }
+        }
+        return null;
+      } catch (e) {
+        clearTimeout(timeoutId);
+        return null;
+      }
+    }
+
+    async function fetchSimplifiedDefinition(rawWord) {
+      const candidates = generateRootCandidates(rawWord);
+      const cache = getDictCache();
+
+      for (const cand of candidates) {
+        if (cache[cand]) {
+          return { ...cache[cand], matchedWord: cand };
+        }
+      }
+
+      for (const cand of candidates) {
+        const result = await queryFreeDictionaryApi(cand);
+        if (result) {
+          setDictCacheEntry(candidates[0], result);
+          return result;
+        }
+      }
+
+      for (const cand of candidates.slice(0, 2)) {
+        const wikiResult = await queryWiktionaryApi(cand);
+        if (wikiResult) {
+          setDictCacheEntry(candidates[0], wikiResult);
+          return wikiResult;
+        }
+      }
+
+      return null;
+    }
+
+    async function lookupWordAtPoint(x, y) {
+      clearTimeout(sentenceClickTimer);
+      const hit = getWordAndRectAtPoint(x, y);
+      if (!hit || !hit.word) return;
+
+      // Clear native double-click highlight so the reading pane stays calm
+      try {
+        const sel = window.getSelection();
+        if (sel) sel.removeAllRanges();
+      } catch (e) {}
+
+      const book = getCurrentBook();
+      const merged = getMergedGlosses(book);
+      const lower = hit.word.toLowerCase();
+      const existingKey = Object.keys(merged).find(k => k.toLowerCase() === lower);
+
+      closeGlossPopover();
+      glossPopoverOpen = true;
+      const popover = document.getElementById('gloss-popover');
+
+      if (existingKey) {
+        const gloss = merged[existingKey];
+        const isCurated = Boolean(book && book.glosses && book.glosses[existingKey]);
+        currentPopoverWordData = {
+          term: existingKey,
+          category: gloss.category || 'Note',
+          definition: gloss.definition || '',
+          synonyms: gloss.synonyms || [],
+          sourceNote: gloss.sourceNote || (isCurated ? 'Curated note' : 'Saved underline'),
+          canPin: !isCurated,
+          isCurated
+        };
+        renderGlossPopoverContent(currentPopoverWordData);
+        popover.classList.remove('hidden');
+        positionGlossPopover(hit.rect);
+        return;
+      }
+
+      const reqId = ++lookupRequestId;
+      currentPopoverWordData = null;
+      renderGlossPopoverContent({
+        term: hit.word,
+        category: 'LOOKING UP…',
+        definition: 'Finding a plain-English meaning…',
+        synonyms: [],
+        canPin: false
+      });
+      popover.classList.remove('hidden');
+      positionGlossPopover(hit.rect);
+
+      const result = await fetchSimplifiedDefinition(hit.word);
+      if (reqId !== lookupRequestId || !glossPopoverOpen) return;
+
+      if (result) {
+        currentPopoverWordData = {
+          term: hit.word,
+          category: result.category,
+          definition: result.definition,
+          synonyms: result.synonyms || [],
+          sourceNote: result.sourceNote || 'Dictionary',
+          canPin: true,
+          isCurated: false
+        };
+        renderGlossPopoverContent(currentPopoverWordData);
+        positionGlossPopover(hit.rect);
+      } else {
+        renderGlossPopoverContent({
+          term: hit.word,
+          category: 'NO ENTRY FOUND',
+          definition: 'Could not find a simplified dictionary entry for this word (it may be a proper noun or archaic spelling).',
+          synonyms: [],
+          canPin: false
+        });
+        positionGlossPopover(hit.rect);
+      }
+    }
+
     function closeGlossPopover() {
       const popover = document.getElementById('gloss-popover');
       if (popover) popover.classList.add('hidden');
+      glossPopoverOpen = false;
+      currentPopoverWordData = null;
       if (activeGlossElement) {
         activeGlossElement.classList.remove('is-open');
         activeGlossElement = null;
@@ -3126,10 +3543,37 @@
         if (toolbarOpen && !e.target.closest('#aa-toolbar-wrapper') && !e.target.closest('#topbar-timer-badge')) {
           toggleToolbar(false);
         }
-        if (activeGlossElement && !e.target.closest('#gloss-popover') && !e.target.closest('.gloss-term')) {
+        if (glossPopoverOpen && !e.target.closest('#gloss-popover') && !e.target.closest('.gloss-term')) {
           closeGlossPopover();
         }
       });
+
+      // Double-click (desktop) and double-tap (touch) on any word to look up its simplified meaning
+      const paragraphsEl = document.getElementById('paragraphs-container');
+      if (paragraphsEl) {
+        paragraphsEl.addEventListener('dblclick', (e) => {
+          if (!state.currentBookId || e.target.closest('.gloss-term')) return;
+          e.preventDefault();
+          lookupWordAtPoint(e.clientX, e.clientY);
+        });
+
+        paragraphsEl.addEventListener('touchend', (e) => {
+          if (!state.currentBookId || e.target.closest('.gloss-term')) return;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const touch = e.changedTouches[0];
+          const now = Date.now();
+          const dx = Math.abs(touch.clientX - lastTouchTap.x);
+          const dy = Math.abs(touch.clientY - lastTouchTap.y);
+
+          if (now - lastTouchTap.time < 300 && dx < 28 && dy < 28) {
+            e.preventDefault();
+            lastTouchTap = { time: 0, x: 0, y: 0 };
+            lookupWordAtPoint(touch.clientX, touch.clientY);
+          } else {
+            lastTouchTap = { time: now, x: touch.clientX, y: touch.clientY };
+          }
+        }, { passive: false });
+      }
 
       document.addEventListener('pointermove', (e) => {
         if (!state.readingRuler || !state.currentBookId) return;
