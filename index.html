@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Folio</title>
+  <title>Folio — Progressive Disclosure Reader</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -597,7 +597,7 @@
       <div class="max-w-2xl">
         <h2 class="text-xs font-semibold uppercase tracking-widest mb-2" style="color: var(--text-muted);">Explore Project Gutenberg</h2>
         <p class="text-sm mb-4" style="color: var(--text-secondary);">
-          Search 70,000+ public domain books via Gutendex and add them directly to your Folio library.
+          Search 70,000+ public domain books, or paste a Project Gutenberg link (e.g. <span class="font-mono text-xs">gutenberg.org/ebooks/2600</span>) or direct <span class="font-mono text-xs">.txt</span> URL to read immediately.
         </p>
 
         <form id="gutenberg-search-form" class="flex gap-2">
@@ -609,7 +609,7 @@
             <input
               id="gutenberg-input"
               type="text"
-              placeholder="Search by title or author (e.g., Jane Austen, Moby Dick, Sherlock)..."
+              placeholder="Search title/author, or paste a Gutenberg or .txt URL..."
               class="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl outline-none transition-colors"
               style="background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary);"
             />
@@ -2221,13 +2221,23 @@
         clearTimeout(id);
         if (!resp.ok) return null;
         const text = await resp.text();
-        if (!text || text.length < 2000) return null;
+        if (!text || text.length < 200) return null;
         if (/^\s*<!doctype\s+html|^\s*<html/i.test(text)) return null;
         return text;
       } catch (e) {
         clearTimeout(id);
         return null;
       }
+    }
+
+    function extractGutenbergHeaderMeta(rawText) {
+      const head = String(rawText || '').slice(0, 3500);
+      const titleMatch = head.match(/^\s*Title:\s*(.+)$/im);
+      const authorMatch = head.match(/^\s*Author:\s*(.+)$/im);
+      return {
+        title: titleMatch ? titleMatch[1].trim() : null,
+        author: authorMatch ? authorMatch[1].trim() : null
+      };
     }
 
     async function loadFullBookIfNeeded(book) {
@@ -2265,8 +2275,18 @@
       if (fallbackWrap) fallbackWrap.classList.add('hidden');
       if (loadingMsg) loadingMsg.textContent = `Loading ${book.title} from public domain mirrors...`;
       if (loadingSub) loadingSub.textContent = 'Caching chapters locally for instant offline reading.';
-      if (directLink && book.gutenbergId) {
-        directLink.href = `https://www.gutenberg.org/cache/epub/${book.gutenbergId}/pg${book.gutenbergId}.txt`;
+      if (directLink) {
+        if (book.gutenbergId) {
+          directLink.href = `https://www.gutenberg.org/cache/epub/${book.gutenbergId}/pg${book.gutenbergId}.txt`;
+          directLink.textContent = 'Download .txt from Gutenberg';
+          directLink.classList.remove('hidden');
+        } else if (book.directUrl) {
+          directLink.href = book.directUrl;
+          directLink.textContent = 'Open Source .txt';
+          directLink.classList.remove('hidden');
+        } else {
+          directLink.classList.add('hidden');
+        }
       }
 
       let rawText = null;
@@ -2276,10 +2296,25 @@
       }
 
       if (!rawText) {
-        if (loadingMsg) loadingMsg.textContent = 'Could not reach Project Gutenberg mirrors right now.';
+        if (loadingMsg) loadingMsg.textContent = 'Could not reach the book text source right now.';
         if (loadingSub) loadingSub.textContent = 'You can retry or load a local .txt copy below.';
         if (fallbackWrap) fallbackWrap.classList.remove('hidden');
         return false;
+      }
+
+      if (book._needsHeaderMeta) {
+        const meta = extractGutenbergHeaderMeta(rawText);
+        if (meta.title) {
+          book.title = meta.title;
+          book.chapterTitle = meta.title;
+        }
+        if (meta.author) {
+          book.author = meta.author;
+        }
+        delete book._needsHeaderMeta;
+        saveState(true);
+        const titleEl = document.getElementById('reader-book-title');
+        if (titleEl) titleEl.textContent = book.title;
       }
 
       const chapters = parseGutenbergChapters(rawText, book);
@@ -4550,70 +4585,323 @@
       openBook(id);
     }
 
-    function pickPlainTextFormatUrl(formats) {
-      if (!formats || typeof formats !== 'object') return null;
-      const keys = Object.keys(formats);
-      const preferred =
-        keys.find(k => /^text\/plain;\s*charset=utf-8/i.test(k)) ||
-        keys.find(k => /^text\/plain;\s*charset=us-ascii/i.test(k)) ||
-        keys.find(k => /^text\/plain/i.test(k));
-      if (!preferred) return null;
-      const url = formats[preferred];
-      return url && !/\.zip$/i.test(url) ? url : null;
+    let activeSearchRequestId = 0;
+
+    const INSTANT_GUTENBERG_CATALOG = [
+      { id: 2701, title: 'Moby-Dick; or, The Whale', author: 'Herman Melville', gitenbergRepo: 'Moby-Dick--or-The-Whale_2701' },
+      { id: 1342, title: 'Pride and Prejudice', author: 'Jane Austen', gitenbergRepo: 'Pride-and-Prejudice_1342' },
+      { id: 84, title: 'Frankenstein; or, The Modern Prometheus', author: 'Mary Wollstonecraft Shelley', gitenbergRepo: 'Frankenstein_84' },
+      { id: 2600, title: 'War and Peace', author: 'Leo Tolstoy', gitenbergRepo: 'War-and-Peace_2600' },
+      { id: 2554, title: 'Crime and Punishment', author: 'Fyodor Dostoyevsky', gitenbergRepo: 'Crime-and-Punishment_2554' },
+      { id: 28054, title: 'The Brothers Karamazov', author: 'Fyodor Dostoyevsky', gitenbergRepo: 'The-Brothers-Karamazov_28054' },
+      { id: 345, title: 'Dracula', author: 'Bram Stoker', gitenbergRepo: 'Dracula_345' },
+      { id: 1661, title: 'The Adventures of Sherlock Holmes', author: 'Arthur Conan Doyle', gitenbergRepo: 'The-Adventures-of-Sherlock-Holmes_1661' },
+      { id: 174, title: 'The Picture of Dorian Gray', author: 'Oscar Wilde', gitenbergRepo: 'The-Picture-of-Dorian-Gray_174' },
+      { id: 1260, title: 'Jane Eyre: An Autobiography', author: 'Charlotte Brontë', gitenbergRepo: 'Jane-Eyre_1260' },
+      { id: 768, title: 'Wuthering Heights', author: 'Emily Brontë', gitenbergRepo: 'Wuthering-Heights_768' },
+      { id: 1184, title: 'The Count of Monte Cristo', author: 'Alexandre Dumas', gitenbergRepo: 'The-Count-of-Monte-Cristo_1184' },
+      { id: 135, title: 'Les Misérables', author: 'Victor Hugo', gitenbergRepo: 'Les-Miserables_135' },
+      { id: 1400, title: 'Great Expectations', author: 'Charles Dickens', gitenbergRepo: 'Great-Expectations_1400' },
+      { id: 766, title: 'David Copperfield', author: 'Charles Dickens', gitenbergRepo: 'David-Copperfield_766' },
+      { id: 730, title: 'Oliver Twist', author: 'Charles Dickens', gitenbergRepo: 'Oliver-Twist_730' },
+      { id: 1727, title: 'The Odyssey', author: 'Homer', gitenbergRepo: 'The-Odyssey_1727' },
+      { id: 6130, title: 'The Iliad', author: 'Homer', gitenbergRepo: 'The-Iliad_6130' },
+      { id: 996, title: 'Don Quixote', author: 'Miguel de Cervantes Saavedra', gitenbergRepo: 'Don-Quixote_996' },
+      { id: 11, title: "Alice's Adventures in Wonderland", author: 'Lewis Carroll', gitenbergRepo: 'Alices-Adventures-in-Wonderland_11' },
+      { id: 76, title: 'Adventures of Huckleberry Finn', author: 'Mark Twain', gitenbergRepo: 'Adventures-of-Huckleberry-Finn_76' },
+      { id: 74, title: 'The Adventures of Tom Sawyer', author: 'Mark Twain', gitenbergRepo: 'The-Adventures-of-Tom-Sawyer_74' },
+      { id: 161, title: 'Sense and Sensibility', author: 'Jane Austen', gitenbergRepo: 'Sense-and-Sensibility_161' },
+      { id: 158, title: 'Emma', author: 'Jane Austen', gitenbergRepo: 'Emma_158' },
+      { id: 105, title: 'Persuasion', author: 'Jane Austen', gitenbergRepo: 'Persuasion_105' },
+      { id: 43, title: 'The Strange Case of Dr. Jekyll and Mr. Hyde', author: 'Robert Louis Stevenson', gitenbergRepo: 'The-Strange-Case-of-Dr-Jekyll-and-Mr-Hyde_43' },
+      { id: 120, title: 'Treasure Island', author: 'Robert Louis Stevenson', gitenbergRepo: 'Treasure-Island_120' },
+      { id: 219, title: 'Heart of Darkness', author: 'Joseph Conrad', gitenbergRepo: 'Heart-of-Darkness_219' },
+      { id: 5200, title: 'Metamorphosis', author: 'Franz Kafka', gitenbergRepo: 'Metamorphosis_5200' },
+      { id: 2680, title: 'Meditations', author: 'Marcus Aurelius', gitenbergRepo: 'Meditations_2680' }
+    ];
+
+    async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const resp = await fetch(url, { signal: controller.signal });
+        clearTimeout(id);
+        if (!resp.ok) return null;
+        return await resp.json();
+      } catch (e) {
+        clearTimeout(id);
+        return null;
+      }
     }
 
     function formatGutendexAuthor(authors) {
-      if (!Array.isArray(authors) || !authors.length || !authors[0].name) return 'Unknown Author';
-      const raw = authors[0].name;
+      if (!Array.isArray(authors) || !authors.length) return 'Unknown Author';
+      const raw = authors[0] && authors[0].name ? authors[0].name : '';
+      if (!raw) return 'Unknown Author';
       if (raw.includes(',')) {
-        const parts = raw.split(',').map(s => s.trim());
-        return `${parts[1]} ${parts[0]}`.trim();
+        const [last, first] = raw.split(',').map(s => s.trim());
+        return first ? `${first} ${last}` : last;
       }
       return raw;
     }
 
-    function addGutenbergBookToLibrary(gutenbergId) {
-      const item = gutendexResultsMap[gutenbergId];
-      if (!item) return;
+    function pickPlainTextFormatUrl(formats) {
+      if (!formats || typeof formats !== 'object') return null;
+      const keys = Object.keys(formats);
+      const preferred = keys.find(k => /^text\/plain;\s*charset=utf-8/i.test(k))
+        || keys.find(k => /^text\/plain/i.test(k));
+      const url = preferred ? formats[preferred] : null;
+      if (url && !/\.zip$/i.test(url)) return url;
+      return null;
+    }
 
-      // If already in curated or custom library, open directly
+    function searchInstantCatalog(query) {
+      const tokens = String(query || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+      if (!tokens.length) return [];
+      return INSTANT_GUTENBERG_CATALOG
+        .filter(item => {
+          const hay = `${item.title} ${item.author}`.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+          return tokens.every(tok => hay.includes(tok));
+        })
+        .map(item => ({
+          id: item.id,
+          title: item.title,
+          authorName: item.author,
+          formats: null,
+          gitenbergRepo: item.gitenbergRepo
+        }));
+    }
+
+    function renderGutenbergResults(items) {
+      const resultsEl = document.getElementById('gutenberg-results');
+      if (!resultsEl) return;
+
+      const existingBooks = getAllBooks();
+      resultsEl.innerHTML = items.map(item => {
+        gutendexResultsMap[item.id] = item;
+        const alreadyInLibrary = existingBooks.some(b => Number(b.gutenbergId) === Number(item.id));
+        const author = item.authorName || formatGutendexAuthor(item.authors);
+
+        return `
+          <div class="p-4 rounded-2xl surface-card flex flex-col justify-between gap-3">
+            <div>
+              <div class="text-[10px] font-semibold uppercase tracking-widest mb-1" style="color: var(--text-muted);">Gutenberg #${escapeHtml(item.id)}</div>
+              <h3 class="font-editorial text-lg font-medium leading-snug">${escapeHtml(item.title)}</h3>
+              <p class="text-xs mt-1" style="color: var(--text-secondary);">${escapeHtml(author)}</p>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t" style="border-color: var(--border-subtle);">
+              <button
+                type="button"
+                onclick="addGutenbergBook(${Number(item.id)})"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-medium btn-accent"
+              >
+                ${alreadyInLibrary ? 'Open in Library' : 'Add & Read'}
+              </button>
+              <a
+                href="https://www.gutenberg.org/ebooks/${Number(item.id)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-[11px] hover:underline"
+                style="color: var(--text-muted);"
+              >
+                Gutenberg &nearr;
+              </a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function addGutenbergBook(gutenbergId) {
       const existing = getAllBooks().find(b => Number(b.gutenbergId) === Number(gutenbergId));
       if (existing) {
         openBook(existing.id);
         return;
       }
 
+      const item = gutendexResultsMap[gutenbergId]
+        || INSTANT_GUTENBERG_CATALOG.find(c => Number(c.id) === Number(gutenbergId));
+      if (!item) {
+        addDirectGutenbergUrl(gutenbergId, null);
+        return;
+      }
+
       const id = `gutenberg_${gutenbergId}`;
+      const author = item.authorName || item.author || formatGutendexAuthor(item.authors);
       const plainUrl = pickPlainTextFormatUrl(item.formats);
-      const authorName = formatGutendexAuthor(item.authors);
       const palette = ['#5C6B73', '#7A5C58', '#4F6D5A', '#6D597A', '#8C6239', '#4A6FA5'];
       const accent = palette[Number(gutenbergId) % palette.length];
 
       const newBook = {
         id,
         gutenbergId: Number(gutenbergId),
-        title: item.title || `Gutenberg #${gutenbergId}`,
-        author: authorName,
+        title: item.title,
+        author,
         year: 'Gutenberg',
         accent,
         readingTime: 'Full Book',
         isFullBook: true,
-        sourceUrls: gutenbergMirrors(gutenbergId, null, plainUrl),
+        sourceUrls: gutenbergMirrors(gutenbergId, item.gitenbergRepo || null, plainUrl),
         chapterLabel: 'Chapter I',
-        chapterTitle: item.title || `Gutenberg #${gutenbergId}`,
+        chapterTitle: item.title,
         editionNote: `Public Domain Edition via Project Gutenberg (#${gutenbergId})`,
-        orientation: 'Added from Project Gutenberg via Gutendex and saved to your Folio Library.',
+        orientation: 'Added from Project Gutenberg and saved to your Folio Library.',
         characters: [],
         cast: [],
         glosses: {},
-        paragraphs: [
-          'Loading full public domain text from Project Gutenberg...'
-        ]
+        paragraphs: ['Loading full public domain text from Project Gutenberg...']
       };
 
       if (!state.customBooks) state.customBooks = [];
       state.customBooks.unshift(newBook);
-      saveState();
+      saveState(true);
+      renderLibrary();
+      openBook(id);
+    }
+
+    function parseDirectBookInput(rawInput) {
+      const trimmed = String(rawInput || '').trim();
+      if (!trimmed) return null;
+
+      // 1. Match any Project Gutenberg URL (ebooks/2600, cache/epub/2600/pg2600.txt, files/2600/...)
+      const pgMatch = trimmed.match(/gutenberg\.org\/(?:ebooks|files|cache\/epub)\/(\d+)/i);
+      if (pgMatch) {
+        const id = parseInt(pgMatch[1], 10);
+        const isPlainTxt = /\.txt(?:\?.*)?$/i.test(trimmed);
+        return {
+          type: 'gutenberg',
+          gutenbergId: id,
+          plainUrl: isPlainTxt ? (/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`) : null
+        };
+      }
+
+      // 2. Match direct http(s) URLs (GitHub Raw, GitHub blob, jsDelivr, or direct .txt URLs)
+      if (/^https?:\/\/\S+$/i.test(trimmed)) {
+        // Convert GitHub file page URLs (/blob/) to raw.githubusercontent.com automatically
+        let normalizedUrl = trimmed;
+        const ghBlobMatch = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+        if (ghBlobMatch) {
+          normalizedUrl = `https://raw.githubusercontent.com/${ghBlobMatch[1]}/${ghBlobMatch[2]}/${ghBlobMatch[3]}`;
+        }
+
+        // Warn politely on non-Gutenberg binary formats (.epub / .pdf)
+        if (/\.(epub|pdf|mobi|azw3)(?:\?.*)?$/i.test(normalizedUrl)) {
+          return { type: 'unsupported-binary', url: normalizedUrl };
+        }
+
+        return { type: 'direct-txt', url: normalizedUrl };
+      }
+
+      return null;
+    }
+
+    async function addDirectGutenbergUrl(gutenbergId, plainUrl) {
+      const statusEl = document.getElementById('gutenberg-status');
+      const existing = getAllBooks().find(b => Number(b.gutenbergId) === Number(gutenbergId));
+      if (existing) {
+        statusEl.textContent = `Opening "${existing.title}" from your Library...`;
+        openBook(existing.id);
+        return;
+      }
+
+      // Check instant catalog first for immediate title, author, and GITenberg mirror
+      const instant = INSTANT_GUTENBERG_CATALOG.find(item => Number(item.id) === Number(gutenbergId));
+      let title = instant ? instant.title : `Gutenberg #${gutenbergId}`;
+      let author = instant ? instant.author : 'Project Gutenberg';
+      let gitenbergRepo = instant ? instant.gitenbergRepo : null;
+      let resolvedPlainUrl = plainUrl || null;
+      let needsHeaderMeta = !instant;
+
+      if (!instant) {
+        statusEl.textContent = `Looking up Project Gutenberg #${gutenbergId}...`;
+        const meta = await fetchJsonWithTimeout(`https://gutendex.com/books/${gutenbergId}`, 5000);
+        if (meta && meta.title) {
+          title = meta.title;
+          author = formatGutendexAuthor(meta.authors);
+          resolvedPlainUrl = resolvedPlainUrl || pickPlainTextFormatUrl(meta.formats);
+          needsHeaderMeta = false;
+        }
+      }
+
+      const id = `gutenberg_${gutenbergId}`;
+      const palette = ['#5C6B73', '#7A5C58', '#4F6D5A', '#6D597A', '#8C6239', '#4A6FA5'];
+      const accent = palette[Number(gutenbergId) % palette.length];
+
+      const newBook = {
+        id,
+        gutenbergId: Number(gutenbergId),
+        title,
+        author,
+        year: 'Gutenberg',
+        accent,
+        readingTime: 'Full Book',
+        isFullBook: true,
+        _needsHeaderMeta: needsHeaderMeta,
+        sourceUrls: gutenbergMirrors(gutenbergId, gitenbergRepo, resolvedPlainUrl),
+        chapterLabel: 'Chapter I',
+        chapterTitle: title,
+        editionNote: `Public Domain Edition via Project Gutenberg (#${gutenbergId})`,
+        orientation: 'Added via Project Gutenberg link and saved to your Folio Library.',
+        characters: [],
+        cast: [],
+        glosses: {},
+        paragraphs: ['Loading full public domain text from Project Gutenberg...']
+      };
+
+      if (!state.customBooks) state.customBooks = [];
+      state.customBooks.unshift(newBook);
+      saveState(true);
+      renderLibrary();
+      openBook(id);
+    }
+
+    function addDirectTextUrl(url) {
+      const existing = getAllBooks().find(b => b.directUrl === url);
+      if (existing) {
+        openBook(existing.id);
+        return;
+      }
+
+      // Derive a readable fallback title from the URL filename
+      let fallbackTitle = 'Imported Text';
+      try {
+        const pathname = new URL(url).pathname;
+        const filename = decodeURIComponent(pathname.split('/').pop() || '');
+        const base = filename.replace(/\.txt$/i, '').replace(/[_-]+/g, ' ').trim();
+        if (base && !/^\d+(?:\s*0)?$/.test(base)) {
+          fallbackTitle = base.replace(/\b\w/g, c => c.toUpperCase());
+        }
+      } catch (e) {}
+
+      const id = `custom_url_${Date.now()}`;
+      const newBook = {
+        id,
+        directUrl: url,
+        title: fallbackTitle,
+        author: 'Direct Text URL',
+        year: 'Web Text',
+        accent: '#5C6B73',
+        readingTime: 'Full Text',
+        isFullBook: true,
+        _needsHeaderMeta: true,
+        sourceUrls: [
+          url,
+          `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
+          `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
+        ],
+        chapterLabel: 'Chapter I',
+        chapterTitle: fallbackTitle,
+        editionNote: 'Loaded from direct plain-text URL',
+        orientation: 'Added from a direct .txt URL and cached in your Folio Library.',
+        characters: [],
+        cast: [],
+        glosses: {},
+        paragraphs: ['Loading plain-text edition...']
+      };
+
+      if (!state.customBooks) state.customBooks = [];
+      state.customBooks.unshift(newBook);
+      saveState(true);
       renderLibrary();
       openBook(id);
     }
@@ -4626,51 +4914,104 @@
       const query = input.value.trim();
       if (!query) return;
 
-      statusEl.textContent = `Searching Project Gutenberg for "${query}"...`;
-      statusEl.classList.remove('hidden');
-      resultsEl.innerHTML = '';
-
-      try {
-        const resp = await fetch(`https://gutendex.com/books/?search=${encodeURIComponent(query)}`);
-        if (!resp.ok) throw new Error('Search request failed');
-        const data = await resp.json();
-        const results = (data.results || []).slice(0, 6);
-
-        if (results.length === 0) {
-          statusEl.textContent = `No public domain titles found for "${query}".`;
+      // Check if the user pasted a Project Gutenberg URL or direct .txt URL
+      const direct = parseDirectBookInput(query);
+      if (direct) {
+        statusEl.classList.remove('hidden');
+        resultsEl.innerHTML = '';
+        if (direct.type === 'unsupported-binary') {
+          statusEl.textContent = 'Direct .epub/.pdf links from external sites are usually blocked by browsers. Paste a Project Gutenberg link (e.g. gutenberg.org/ebooks/2600) or a plain .txt URL instead.';
           return;
         }
-
-        statusEl.textContent = `Showing ${results.length} public domain results from Project Gutenberg:`;
-        resultsEl.innerHTML = results.map(item => {
-          gutendexResultsMap[item.id] = item;
-          const authorName = formatGutendexAuthor(item.authors);
-          const gutenbergUrl = `https://www.gutenberg.org/ebooks/${item.id}`;
-          const alreadyInLib = getAllBooks().some(b => Number(b.gutenbergId) === Number(item.id));
-          return `
-            <div class="p-4 rounded-2xl surface-subtle flex flex-col justify-between gap-3">
-              <div>
-                <h3 class="font-editorial text-lg font-medium leading-snug">${escapeHtml(item.title)}</h3>
-                <p class="text-xs mt-0.5" style="color: var(--text-secondary);">${escapeHtml(authorName)}</p>
-              </div>
-              <div class="flex items-center justify-between gap-2 pt-2.5 border-t" style="border-color: var(--border-subtle);">
-                <a href="${gutenbergUrl}" target="_blank" rel="noopener noreferrer" class="text-[11px] hover:underline" style="color: var(--text-muted);">
-                  Gutenberg #${item.id} &nearr;
-                </a>
-                <button
-                  type="button"
-                  onclick="addGutenbergBookToLibrary(${Number(item.id)})"
-                  class="px-3 py-1.5 rounded-lg text-xs font-medium btn-accent"
-                >
-                  ${alreadyInLib ? 'Open in Folio' : 'Add & Read'}
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      } catch (err) {
-        statusEl.textContent = 'Could not reach Gutendex right now. You can still paste your own text or load a local .txt book.';
+        if (direct.type === 'gutenberg') {
+          input.value = '';
+          await addDirectGutenbergUrl(direct.gutenbergId, direct.plainUrl);
+          return;
+        }
+        if (direct.type === 'direct-txt') {
+          statusEl.textContent = 'Adding plain-text book to your Library...';
+          input.value = '';
+          addDirectTextUrl(direct.url);
+          return;
+        }
       }
+
+      const reqId = ++activeSearchRequestId;
+      const instantMatches = searchInstantCatalog(query);
+
+      statusEl.classList.remove('hidden');
+      if (instantMatches.length > 0) {
+        statusEl.textContent = `Found ${instantMatches.length} classic match${instantMatches.length > 1 ? 'es' : ''} — checking full Project Gutenberg catalog...`;
+        renderGutenbergResults(instantMatches);
+      } else {
+        statusEl.textContent = `Searching Project Gutenberg for "${query}"...`;
+        resultsEl.innerHTML = '';
+      }
+
+      // 1. Primary live search: Gutendex (8s timeout so it never hangs)
+      let liveResults = [];
+      let sourceLabel = 'Project Gutenberg';
+      const gutendexData = await fetchJsonWithTimeout(`https://gutendex.com/books/?search=${encodeURIComponent(query)}`, 8000);
+      if (reqId !== activeSearchRequestId) return;
+
+      if (gutendexData && Array.isArray(gutendexData.results)) {
+        liveResults = gutendexData.results.slice(0, 6).map(item => ({
+          id: Number(item.id),
+          title: item.title,
+          authorName: formatGutendexAuthor(item.authors),
+          authors: item.authors,
+          formats: item.formats || null,
+          gitenbergRepo: null
+        }));
+      } else {
+        // 2. Automatic fallback: Open Library API filtered to Project Gutenberg editions
+        const olData = await fetchJsonWithTimeout(
+          `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&fields=title,author_name,id_project_gutenberg&limit=14`,
+          8000
+        );
+        if (reqId !== activeSearchRequestId) return;
+
+        if (olData && Array.isArray(olData.docs)) {
+          sourceLabel = 'Open Library · Project Gutenberg';
+          for (const doc of olData.docs) {
+            const pgIds = Array.isArray(doc.id_project_gutenberg) ? doc.id_project_gutenberg : [];
+            const numericId = pgIds.map(v => parseInt(String(v), 10)).find(n => Number.isFinite(n) && n > 0);
+            if (!numericId) continue;
+            liveResults.push({
+              id: numericId,
+              title: doc.title || `Gutenberg #${numericId}`,
+              authorName: Array.isArray(doc.author_name) && doc.author_name.length ? doc.author_name[0] : 'Unknown Author',
+              formats: null,
+              gitenbergRepo: null
+            });
+            if (liveResults.length >= 6) break;
+          }
+        }
+      }
+
+      // Merge instant matches + live results without duplicate Gutenberg IDs
+      const merged = [];
+      const seenIds = new Set();
+      [...instantMatches, ...liveResults].forEach(item => {
+        const idNum = Number(item.id);
+        if (!idNum || seenIds.has(idNum)) return;
+        seenIds.add(idNum);
+        merged.push(item);
+      });
+
+      const finalResults = merged.slice(0, 6);
+      if (finalResults.length === 0) {
+        resultsEl.innerHTML = '';
+        statusEl.textContent = gutendexData
+          ? `No public domain titles found for "${query}".`
+          : `Live catalog timed out for "${query}". Try searching a classic title/author again in a moment.`;
+        return;
+      }
+
+      statusEl.textContent = liveResults.length > 0
+        ? `Showing ${finalResults.length} public domain result${finalResults.length > 1 ? 's' : ''} (${sourceLabel}):`
+        : `Showing ${finalResults.length} instant classic match${finalResults.length > 1 ? 'es' : ''} (live catalog temporarily busy):`;
+      renderGutenbergResults(finalResults);
     }
 
     /* =========================================================
